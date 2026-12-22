@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Narration Categoriser</title>
+<meta name="claude:search" content="A browser tool that reads bank and UPI narrations and suggests a spending category for each line. Paste many lines, or upload a text based PDF or CSV statement. It shows which signal decided each category, a confidence label, and conflicts. Runs fully in the browser. Includes 26 made-up test cases. Similar to a transaction categorisation demo.">
+<style>
+:root{--bg:#fbfaf7;--card:#fff;--ink:#1d2433;--muted:#5d6678;--line:#e2e0d9;--accent:#22437f;--ok:#1d7a46;--warn:#9a5b00;--bad:#b3261e;--chip:#eef1f8;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171f;--card:#1c202b;--ink:#eceef4;--muted:#a3abbd;--line:#2c3242;--accent:#8fb0f2;--ok:#5fd08f;--warn:#f0b455;--bad:#ff8a80;--chip:#262c3b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14171f;--card:#1c202b;--ink:#eceef4;--muted:#a3abbd;--line:#2c3242;--accent:#8fb0f2;--ok:#5fd08f;--warn:#f0b455;--bad:#ff8a80;--chip:#262c3b;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px;color:var(--accent)}h2{font-size:1.1rem;margin:28px 0 8px}
+.sub,.note{color:var(--muted)}.sub{margin:0 0 16px}.note{font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+textarea{width:100%;box-sizing:border-box;min-height:110px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:.9rem}
+button,label.btn{font:inherit;border:0;border-radius:8px;padding:10px 16px;background:var(--accent);color:var(--bg);cursor:pointer;margin:8px 8px 0 0;display:inline-block}
+button.ghost{background:var(--chip);color:var(--ink);padding:6px 10px;font-size:.85rem;margin:4px 4px 0 0}
+label.btn{background:var(--chip);color:var(--ink)}input[type=file]{display:none}
+.chips span{display:inline-block;background:var(--chip);border-radius:99px;padding:2px 10px;margin:3px 4px 0 0;font-size:.85rem}
+.High{color:var(--ok)}.Medium{color:var(--warn)}.Low{color:var(--bad)}.pass{color:var(--ok);font-weight:600}.fail{color:var(--bad);font-weight:600}
+.flag{color:var(--warn)}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.82rem}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.big{font-size:1.2rem;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>Narration Categoriser</h1>
+<p class="sub">Paste narrations (one per line), or upload a text based PDF or CSV statement. Everything runs in your browser. Nothing is uploaded.</p>
+
+<div class="card">
+<textarea id="inp" aria-label="Narrations" placeholder="UPI/123456789012/DR/Swiggy/YESB/swiggy@ybl/Order&#10;NEFT-N123456789-RAHUL SHARMA-HDFC0001234&#10;ATM WDL 5421 SOUTH EX NEW DELHI"></textarea>
+<button id="go">Categorise</button>
+<label class="btn">Upload PDF or CSV<input id="file" type="file" accept=".pdf,.csv,.txt"></label>
+<button class="ghost" id="ex">Fill with examples</button>
+<span id="status" class="note"></span>
+<p class="note">Please do not use a real statement on a shared or public device. This is a demo.</p>
+<div id="sum" class="chips"></div>
+<div class="scroll"><table id="res"></table></div>
+</div>
+
+<h2>How it decides</h2>
+<div class="card">
+<ol>
+<li><b>Merchant name</b> comes first. It says who got the money.</li>
+<li><b>Transaction type</b> (ATM, EMI, NEFT, IMPS) comes second.</li>
+<li><b>Person-like name</b> means a transfer.</li>
+<li><b>Keywords</b> in the note say what it was for.</li>
+<li><b>UPI handle</b> comes last. It often shows the payment app, not the merchant.</li>
+</ol>
+<p class="note">Refund words force Uncategorised. When signals disagree, the higher one wins and a conflict shows. My hypothesis is that the handle is the weakest signal. It is a guess, so the tests check it.</p>
+<p class="note"><b>Limits:</b> about 120 brands. PDFs must have selectable text. Scanned or password protected PDFs will not work. Row detection is generic, so a bank layout it does not suit can merge or split rows.</p>
+</div>
+
+<h2>Tests: 26 made-up narrations</h2>
+<div class="card">
+<button id="run">Run all tests</button><span id="score" class="big"></span>
+<div class="scroll"><table id="tt"></table></div>
+</div>
+<p class="note">Prototype with my own simple rules and made-up data. It uses no employer or client logic. Cases I wrote myself are a demo, not an accuracy figure.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const B=[
+["Groceries","swiggy instamart|instamart|zepto|bigbasket|blinkit|dmart|avenue supermarts|jiomart|grofers|licious|freshtohome|reliance fresh|more retail|nature's basket"],
+["Food","swiggy|zomato|dominos|domino's|mcdonalds|mcdonald's|starbucks|kfc|burger king|pizza hut|subway|haldiram|barista|chaayos|box8|eatsure|faasos|behrouz|cafe coffee day|wow momo|rebel foods"],
+["Travel","uber|ola|irctc|rapido|redbus|makemytrip|goibibo|cleartrip|indigo|air india|vistara|akasa|yatra|easemytrip|abhibus|ixigo|blusmart|delhi metro|fastag|nhai"],
+["Shopping","amazon pay|amazon|flipkart|myntra|ajio|nykaa|meesho|tata cliq|croma|reliance digital|decathlon|lenskart|ikea|zara|pantaloons|shoppers stop|firstcry|snapdeal|purplle"],
+["Entertainment","netflix|spotify|bookmyshow|hotstar|prime video|sonyliv|zee5|youtube|gaana|jiosaavn|pvr|inox|google play|apple media|dream11"],
+["Bills and Utilities","airtel|jio|vodafone|bsnl|tata power|bescom|adani electricity|bses|mahanagar gas|indane|bharat gas|tata play|dish tv|act fibernet|hathway|bbps|billdesk|electricity"],
+["Health","apollo|pharmeasy|1mg|medplus|netmeds|practo|fortis|max hospital|lal path|thyrocare|cult fit|cultfit"],
+["Loans and EMI","bajaj finserv|bajaj finance|home credit|kreditbee|moneyview|lazypay|zestmoney|hdfc credit"]];
+const K={Travel:"ride|trip|cab|train|flight|metro",Food:"dinner|lunch|breakfast|meal|restaurant|cafe",Groceries:"groceries|grocery|vegetables",
+"Bills and Utilities":"recharge|bill|electricity|broadband|dth|postpaid|prepaid",Entertainment:"subscription|movie|streaming",
+Health:"medicine|medicines|pharmacy|doctor|hospital|clinic",Transfers:"split|gift"};
+const TY=[[/\b(atm|atw|nwd|cash wdl|cash withdrawal)\b/i,"Cash"],[/\b(emi|nach|ach|ecs|loan)\b/i,"Loans and EMI"],[/\b(neft|imps|rtgs)\b/i,"Transfers"]];
+const RF=/\b(refund|reversal|chargeback)\b/i,H=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const has=(t,w)=>new RegExp("\\b"+esc(w)+"\\b","i").test(t);
+const brand=t=>{for(const[c,l]of B)for(const w of l.split("|"))if(has(t,w))return{cat:c,hit:w};return null};
+const kw=t=>{for(const c in K)for(const w of K[c].split("|"))if(has(t,w))return{cat:c,hit:w};return null};
+const NOISE=/^(upi|dr|cr|p2m|p2a|p2p|debit|credit)$/i,REF=/^[A-Za-z]?\d{5,}[A-Za-z0-9]*$/,BANK=/^(yesb|hdfc|icic|sbin|utib|kkbk|punb|barb|idfb|pytm|airp|fdrl|ibkl)[0-9a-z]*$/i;
+const PERSON=/^([A-Z][a-z]+|[A-Z]{3,})( ([A-Z][a-z]+|[A-Z]{2,})){1,2}$/;
+function categorise(raw){
+const hm=raw.match(/[\w.]+@[A-Za-z]+/),handle=hm?hm[0]:"",rest=hm?raw.replace(handle," "):raw;
+const tk=rest.split(/[\/|\-]+/).map(x=>x.trim()).filter(x=>x&&!NOISE.test(x)&&!REF.test(x)&&!BANK.test(x)),txt=tk.join(" ");
+if(RF.test(raw))return{cat:"Uncategorised",conf:"Low",why:["Refund word. A refund follows the original purchase, which is not shown."],conflict:""};
+const s=[],why=[];
+const b=brand(txt);if(b){s.push(["merchant",b.cat]);why.push(`merchant "${b.hit}" (${b.cat})`)}
+for(const[r,c]of TY)if(r.test(raw)){s.push(["type",c]);why.push(`type ${c}`);break}
+if(!b){const p=tk.find(t=>PERSON.test(t)&&!kw(t));if(p){s.push(["person",["Transfers"]]);s[s.length-1][1]="Transfers";why.push(`"${p}" looks like a person (Transfers)`)}}
+const k=kw(txt);if(k){s.push(["keyword",k.cat]);why.push(`keyword "${k.hit}" (${k.cat})`)}
+let hc=null;if(/^amzn/i.test(handle)||/@apl$/i.test(handle))hc="Shopping";else{const hb=brand(handle.split("@")[0]);if(hb)hc=hb.cat}
+if(hc){s.push(["handle",hc]);why.push(`handle ${handle} hints ${hc}`)}
+if(!s.length)return{cat:"Uncategorised",conf:"Low",why:["No signal matched. Left uncategorised on purpose."],conflict:""};
+const first=s[0],cat=first[1],diff=s.filter(x=>x[1]!==cat),conflict=diff.map(x=>`${x[0]} says ${x[1]}`).join(", ");
+let conf=first[0]==="keyword"?"Medium":first[0]==="handle"?"Low":(diff.length?"Medium":"High");
+return{cat,conf,why:[`Decided by ${first[0]}: `+why.join("; ")],conflict}}
+const $=id=>document.getElementById(id);
+function show(rows){
+const out=rows.map(r=>({r,x:categorise(r)})),n={};
+out.forEach(o=>n[o.x.cat]=(n[o.x.cat]||0)+1);
+$("sum").innerHTML=Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<span>${H(c)}: ${v}</span>`).join("");
+$("res").innerHTML="<tr><th>Narration</th><th>Category</th><th>Confidence</th><th>Why</th></tr>"+out.map(({r,x})=>`<tr><td>${H(r.slice(0,140))}</td><td><b>${H(x.cat)}</b></td><td class="${x.conf}">${x.conf}</td><td>${H(x.why[0])}${x.conflict?`<div class="flag">Conflict: ${H(x.conflict)}</div>`:""}</td></tr>`).join("");
+$("status").textContent=`${rows.length} line${rows.length==1?"":"s"} categorised.`}
+$("go").onclick=()=>{const r=$("inp").value.split("\n").map(x=>x.trim()).filter(Boolean);if(r.length)show(r)};
+const EXS=["UPI/123456789012/DR/Swiggy/YESB/swiggy@ybl/Order","UPI/Uber India/amzn0012@apl/ride","NEFT-N123456789-RAHUL SHARMA-HDFC0001234","ATM WDL 5421 SOUTH EX NEW DELHI","ACH D- BAJAJ FINANCE LTD-EMI123","POS 4512XXXXXXXX3456 STARBUCKS DELHI","UPI/Q482910/paytm@ptys/payment"];
+$("ex").onclick=()=>{$("inp").value=EXS.join("\n");$("go").click()};
+const DT=/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b|\b\d{1,2}[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ -]\d{2,4}\b/i;
+async function pdfRows(buf){
+const pdf=await pdfjsLib.getDocument({data:buf}).promise,rows=[];
+for(let p=1;p<=pdf.numPages;p++){
+const tc=await(await pdf.getPage(p)).getTextContent(),L=[];
+tc.items.forEach(i=>{if(!i.str.trim())return;const y=Math.round(i.transform[5]);let l=L.find(l=>Math.abs(l.y-y)<3);if(!l){l={y,t:[]};L.push(l)}l.t.push([i.transform[4],i.str])});
+L.sort((a,b)=>b.y-a.y).forEach(l=>{l.t.sort((a,b)=>a[0]-b[0]);const s=l.t.map(x=>x[1]).join(" ");if(DT.test(s))rows.push(s);else if(rows.length)rows[rows.length-1]+=" "+s})}
+return rows}
+$("file").onchange=async e=>{
+const f=e.target.files[0];if(!f)return;$("status").textContent="Reading file...";
+try{let rows;
+if(/\.pdf$/i.test(f.name)){rows=await pdfRows(await f.arrayBuffer());if(!rows.length){$("status").textContent="No dated text rows found. Scanned PDFs need OCR, which this does not do.";return}}
+else rows=(await f.text()).split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^(date|txn|transaction|s\.?no)/i.test(x));
+$("inp").value=rows.join("\n");show(rows)}
+catch(err){$("status").textContent="Could not read this file. It may be password protected, scanned, or not a statement."}
+e.target.value=""};
+const T=[
+["UPI/Uber India/uber@upi/ride","Travel","Merchant, keyword and handle agree"],
+["UPI/Swiggy/swiggy@upi/order","Food","Food delivery brand"],
+["UPI/Zomato/zomato@upi/dinner","Food","Merchant and keyword agree"],
+["UPI/Netflix/netflix@upi/subscription","Entertainment","Streaming brand"],
+["UPI/Ola Cabs/ola@upi/trip","Travel","Cab brand"],
+["UPI/BigBasket/bigbasket@upi/order","Groceries","Grocery brand"],
+["UPI/Airtel/airtel@upi/prepaid recharge","Bills and Utilities","Telecom bill"],
+["UPI/Tata Power/tata@upi/electricity bill","Bills and Utilities","Utility bill"],
+["UPI/Myntra/myntra@upi/order","Shopping","Fashion brand"],
+["UPI/Apollo Pharmacy/apollo@upi/medicines","Health","Pharmacy"],
+["UPI/Rahul Sharma/rahul@upi/rent share","Transfers","Person to person"],
+["UPI/IRCTC/irctc@upi/train ticket","Travel","Rail booking"],
+["UPI/BookMyShow/bms@upi/movie","Entertainment","Movie booking"],
+["UPI/Blinkit/blinkit@upi/groceries","Groceries","Quick commerce"],
+["UPI/Spotify/spotify@upi/premium","Entertainment","Music subscription"],
+["UPI/Uber India/amzn0012@apl/ride","Travel","Tricky: handle says Amazon, merchant says Uber. Conflict flag expected"],
+["UPI/Swiggy Instamart/swiggy@upi/order","Groceries","Tricky: same brand, two categories. Specific name wins"],
+["UPI/Amazon Pay/amzn@apl/ride refund","Uncategorised","Tricky: a refund follows the original purchase"],
+["UPI/Q482910/paytm@ptys/payment","Uncategorised","Tricky: no merchant, no keyword. Do not guess"],
+["UPI/Rahul Sharma/rahul@upi/dinner","Transfers","Tricky: food word, but the receiver is a person"],
+["UPI/123456789012/DR/Swiggy/YESB/swiggy@ybl/Order","Food","Real style UPI: reference number and bank code before the name"],
+["UPI-ZOMATO-zomato@icici-ICIC0000001-412345678901-DINNER","Food","Dash separated UPI with IFSC and reference"],
+["NEFT-N123456789-RAHUL SHARMA-HDFC0001234","Transfers","NEFT to a person, upper case name"],
+["ATM WDL 5421 SOUTH EX NEW DELHI","Cash","ATM withdrawal"],
+["ACH D- BAJAJ FINANCE LTD-EMI123","Loans and EMI","EMI auto debit"],
+["POS 4512XXXXXXXX3456 STARBUCKS DELHI","Food","Card swipe with no separators"]];
+$("run").onclick=()=>{let p=0;const rows=T.map(([n,e,w],i)=>{const r=categorise(n),ok=r.cat===e;if(ok)p++;
+return`<tr><td>${i+1}</td><td>${H(n)}</td><td>${e}</td><td>${H(r.cat)} (${r.conf})${r.conflict?" + conflict":""}</td><td class="${ok?"pass":"fail"}">${ok?"Pass":"Fail"}</td><td>${H(w)}</td></tr>`});
+$("tt").innerHTML="<tr><th>#</th><th>Narration</th><th>Expected</th><th>Got</th><th></th><th>Why this case</th></tr>"+rows.join("");
+$("score").textContent=` ${p} of ${T.length} pass`};
+</script>
+</body>
+</html>
