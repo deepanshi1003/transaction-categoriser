@@ -5,10 +5,10 @@
 A small browser tool that reads bank and UPI narrations and suggests a spending category for each one. It shows which signal decided the category and flags when signals disagree.
 
 **Live demo:** https://deepanshi1003.github.io/transaction-categoriser/
+
 **PRD:** https://drive.google.com/file/d/1yYDhdM2fxqoi9lRnmccGqtpw6Vg2WOGg/view?usp=sharing
 
-![Screenshot](screenshot.png)
-
+![Screenshot](Screenshot%202026-12-22%20150250.png)
 ## The problem
 
 My Paytm statement filed a ₹33 Uber ride under Shopping. Other Uber rides that month were under Travel. The merchant name said Uber, but the UPI handle started with "amzn". My guess is that the handle outweighed the merchant name. I cannot see Paytm's logic, so this is a hypothesis.
