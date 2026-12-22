@@ -47,8 +47,6 @@ Refund words force "Uncategorised". When signals disagree, the higher one wins a
 
 Built with AI tools (Claude). The PRD, rules, and test cases are in this repo and the PRD link above.
 
-[Add 2 or 3 lines in your own words: what the AI got wrong, what you changed, and which rows failed on your own statement.]
-
 ## Data
 
 All narrations in the tests are made up. No employer or client data or logic is used.
